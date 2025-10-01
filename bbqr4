@@ -1,0 +1,155 @@
+#!/bin/bash
+
+# Function to decode data (placeholder, implement as needed)
+decode_data() {
+	local parts=("$@")
+	# Implement your decoding logic here
+	# For now, just joining parts as a placeholder
+#	echo "${parts[@]}"
+}
+
+# Function to join QR codes
+
+
+join_qrs() {
+#	local parts=("$@")
+
+	# Check if a filename is provided
+	if [ "$#" -ne 1 ]; then
+		echo "Usage: $0 <input_filename>"
+		exit 1
+	fi
+
+	# Read the contents of the file into an array
+	local parts=()
+	readarray -t parts < "$1"  # Read lines from the file into the array
+
+	# Now you can use the 'parts' array as needed
+
+
+#	echo "parts= $parts"
+
+	# Extract header
+	local hdr_set=()
+	local s
+	for p in "${parts[@]}"; do
+#		echo "p in parts[@]: $p"
+		s="${p:0:8}"
+#		hdr_set+=s
+		hdr_set+=("${p:0:8}")
+#		echo "hdr_set added: $s"
+	done
+
+	# Check for conflicting headers
+#	if [ "${#hdr_set[@]}" -ne 1 ]; then
+#		echo "Error: conflicting/variable filetype/encodings/sizes"
+#		exit 1
+#	fi
+
+	local hdr="${hdr_set[0]}"
+#	echo "first hdr is: $hdr"
+
+	# Validate header
+	if [[ "${hdr:0:2}" != "B$" ]]; then
+		echo "Error: fixed header not found, expected B$"
+		exit 1
+	fi
+
+	local encoding="${hdr:2:1}"
+	#echo "encoding: $encoding"
+	local file_type="${hdr:3:1}"
+	#echo "file_type: $file_type"
+
+	local np=${hdr:4:2}
+	local num_parts=$((35#$np))
+	#echo "np: $np"
+	#echo "num_parts is now: $num_parts"
+
+	if [ "$num_parts" -lt 1 ]; then
+		echo "Error: zero parts?"
+		exit 1
+	fi
+
+	if [[ ! "$encoding" =~ [H2Z] ]]; then
+		echo "Error: bad encoding: $encoding"
+		exit 1
+	fi
+
+	# Store parts in an associative array
+	declare -A data
+	for p in "${parts[@]}"; do
+
+		local idnumhex=""
+		idnumhex=("${p:6:2}")
+		if [ -n "$idnumhex" ]; then
+
+			local idx=$((35#$idnumhex))
+
+		else
+			continue
+		fi
+
+#		echo "idx is now: $idx"
+#		echo "idx= $idx"
+#		echo "num_parts is: $num_parts"
+
+
+		if [ "$idx" -gt "$num_parts" ]; then
+			echo "Error: got part $idx but only expecting $num_parts"
+			exit 1
+		fi
+
+		if [[ -n "${data[$idx]}" ]]; then
+			if [[ "${data[$idx]}" != "${p:8}" ]]; then
+				echo "{data[$idx]} = ${data[$idx]}"
+				echo "{p:8} = ${p:8}"
+				echo "Error: dup part 0x$(printf '%02x' "$idx") has wrong content"
+				exit 1
+			fi
+		else
+			data[$idx]="${p:8}"
+#			echo "idx after storing is: $idx"
+#			echo "data[$idx]=${data[$idx]}"
+#			echo "{p:8}=${p:8}"
+		fi
+	done
+
+	# Check for missing parts
+	local missing=()
+	for ((i=0; i<num_parts; i++)); do
+		if [[ -z "${data[$i]}" ]]; then
+			missing+=("$i")
+		fi
+	done
+
+	if [ "${#missing[@]}" -ne 0 ]; then
+		echo "Error: parts missing: ${missing[*]}"
+		exit 1
+	fi
+
+	# Collect parts in order
+	local ordered_parts=()
+	for ((i=0; i<num_parts; i++)); do
+		ordered_parts+=("${data[$i]}")
+#		echo "ordered_parts[$i]="${data[$i]}""
+	done
+
+	# Decode the data
+	local raw
+	raw=$(decode_data "${ordered_parts[@]}")
+
+#	echo "$file_type $raw"
+#	echo ""
+#	echo ""
+#	echo ""
+	echo "${ordered_parts[@]}" | sed 's/ //g' 
+}
+
+# Main script execution
+if [ "$#" -lt 1 ]; then
+	echo "Usage: $0 <part1> <part2> ... <partN>"
+	exit 1
+fi
+
+join_qrs "$@"
+
